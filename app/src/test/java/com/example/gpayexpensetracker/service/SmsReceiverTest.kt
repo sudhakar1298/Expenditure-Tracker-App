@@ -39,6 +39,25 @@ class SmsReceiverTest {
     }
 
     @Test
+    fun testParseSms_IciciDebitWithMerchantCredit_ShouldCreatePendingExpense() {
+        val smsText = "ICICI Bank Acct XX433 debited for Rs 859.00 on 30-Nov-26; Jio Prepaid Rec credited. UPI:633488041514. Call 18002662 for dispute."
+
+        val transaction = SmsReceiver.parseSmsText(smsText)
+
+        assertNotNull("ICICI debit SMS should create an expense", transaction)
+        assertEquals(859.0, transaction!!.amount, 0.0)
+        assertEquals("Jio Prepaid Rec", transaction.merchant)
+        assertTrue(transaction.isPending)
+    }
+
+    @Test
+    fun testParseSms_IciciAccountCredit_ShouldBeIgnored() {
+        val smsText = "ICICI Bank Acct XX433 credited for Rs 859.00 on 30-Nov-26. UPI:633488041514."
+
+        assertNull("Account-credit SMS should not create an expense", SmsReceiver.parseSmsText(smsText))
+    }
+
+    @Test
     fun testParseSms_OTP_ShouldBeNull() {
         val smsText = "OTP for transaction on your Indian Bank card is 123456. Do not share."
         val transaction = SmsReceiver.parseSmsText(smsText)

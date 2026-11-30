@@ -38,6 +38,31 @@ object DeviceAuthManager {
         }
     }
 
+    suspend fun fetchPairingCode(context: Context): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val codeUrl = URL(
+                    BackendSyncUtility.primaryExpenseApiUrl(context)
+                        .removeSuffix("expenses/") + "auth/device/pairing-code"
+                )
+                val connection = codeUrl.openConnection() as HttpURLConnection
+                try {
+                    connection.connectTimeout = 30_000
+                    connection.readTimeout = 30_000
+                    val responseCode = connection.responseCode
+                    val body = (if (responseCode in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (responseCode !in 200..299) {
+                        val detail = runCatching { JSONObject(body).optString("detail") }.getOrNull().orEmpty()
+                        error(detail.ifBlank { "Could not load pairing code (HTTP $responseCode)" })
+                    }
+                    JSONObject(body).getString("pairing_code")
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }
+
     suspend fun pair(context: Context, pairingCode: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {

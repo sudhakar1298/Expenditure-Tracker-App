@@ -67,13 +67,16 @@ class SmsReceiver : BroadcastReceiver() {
             timestamp: Long = System.currentTimeMillis()
         ): TransactionEntity? {
             val lower = text.lowercase()
-            // We only look for debit/spent/sent transactions
+            // We only look for debit/spent/sent transactions. Some ICICI debit
+            // alerts describe the merchant as "credited", so credit wording by
+            // itself must not discard a message that explicitly says debited.
             if (!lower.contains("debited") && !lower.contains("sent") && !lower.contains("spent") && !lower.contains("paid") && !lower.contains("tx of")) {
                 return null
             }
             
-            // Ignore credit/refund/reversal alerts to focus on expenditure
-            if (lower.contains("credited") || lower.contains("received") || lower.contains("refunded") || lower.contains("reversal")) {
+            // Ignore debit reversals/refunds while accepting merchant-credit
+            // wording in a confirmed account-debit alert.
+            if (lower.contains("refunded") || lower.contains("reversal")) {
                 return null
             }
 
@@ -88,8 +91,11 @@ class SmsReceiver : BroadcastReceiver() {
                 // Prefill merchant name if we find "to [MerchantName]" before punctuation or "UPI"
                 val merchantRegex = "(?i)to\\s+([^.]+?)(?:\n|\\s+UPI|\\s+on|\\s+A/c|\\.\\s|$)".toRegex()
                 val merchantMatch = merchantRegex.find(text)
+                val iciciMerchantMatch = "(?i);\\s*([^.;]+?)\\s+credited(?:\\.|\\s|$)".toRegex().find(text)
                 
-                var merchant = merchantMatch?.groupValues[1]?.trim() ?: "Pending Details"
+                var merchant = merchantMatch?.groupValues[1]?.trim()
+                    ?: iciciMerchantMatch?.groupValues[1]?.trim()
+                    ?: "Pending Details"
                 
                 // If merchant prefilled contains bank words or is blank, default it
                 if (merchant.isBlank() || merchant.length > 40) {

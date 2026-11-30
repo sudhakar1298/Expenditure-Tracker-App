@@ -56,6 +56,11 @@ class MainScreenViewModel(
     private val _devicePairingStatus = MutableStateFlow<String?>(null)
     val devicePairingStatus: StateFlow<String?> = _devicePairingStatus.asStateFlow()
 
+    private val _renderPairingCode = MutableStateFlow<String?>(null)
+    val renderPairingCode: StateFlow<String?> = _renderPairingCode.asStateFlow()
+    private val _renderPairingCodeStatus = MutableStateFlow<String?>(null)
+    val renderPairingCodeStatus: StateFlow<String?> = _renderPairingCodeStatus.asStateFlow()
+
     private val _isNotificationServiceEnabled = MutableStateFlow(false)
     val isNotificationServiceEnabled: StateFlow<Boolean> = _isNotificationServiceEnabled.asStateFlow()
 
@@ -88,6 +93,19 @@ class MainScreenViewModel(
             }.onFailure { error ->
                 _devicePairingStatus.value = error.message ?: "Could not pair this phone."
                 onFinished(false)
+            }
+        }
+    }
+
+    fun refreshRenderPairingCode() {
+        _renderPairingCodeStatus.value = "Loading Render pairing code..."
+        viewModelScope.launch {
+            DeviceAuthManager.fetchPairingCode(appContext).onSuccess { code ->
+                _renderPairingCode.value = code
+                _renderPairingCodeStatus.value = null
+            }.onFailure { error ->
+                _renderPairingCode.value = null
+                _renderPairingCodeStatus.value = error.message ?: "Could not load pairing code."
             }
         }
     }

@@ -219,7 +219,13 @@ Use this order to avoid locking the phone out:
 3. Enter the same `DEVICE_PAIRING_CODE` and tap **Pair this phone**.
 4. Wait for **This phone is paired**.
 5. Change Render `DEVICE_AUTH_ENABLED=true` and redeploy.
-6. Remove or rotate `DEVICE_PAIRING_CODE` after pairing.
+6. To rotate it later, change `DEVICE_PAIRING_CODE` in Render, redeploy, then
+   open **Profile > Phone Security** and tap **Refresh** to view/copy the new
+   code before pairing another phone.
+
+The phone app intentionally displays the configured pairing code in Profile so
+the owner can recover it easily. Treat access to the installed app as access to
+the pairing code.
 
 The app creates an EC P-256 private key inside Android Keystore. Render stores
 only the public key. Requests are signed with their method, exact URL,

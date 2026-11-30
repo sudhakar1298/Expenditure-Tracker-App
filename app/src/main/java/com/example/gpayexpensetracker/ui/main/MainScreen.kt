@@ -1,5 +1,8 @@
 package com.example.gpayexpensetracker.ui.main
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
@@ -1181,6 +1184,9 @@ fun VaultGlassProfileScreen(viewModel: MainScreenViewModel) {
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val isDevicePaired by viewModel.isDevicePaired.collectAsStateWithLifecycle()
     val pairingStatus by viewModel.devicePairingStatus.collectAsStateWithLifecycle()
+    val renderPairingCode by viewModel.renderPairingCode.collectAsStateWithLifecycle()
+    val renderPairingCodeStatus by viewModel.renderPairingCodeStatus.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
     val primaryText = if (isDark) BotanicalDarkTextPrimary else BotanicalLightTextPrimary
     val mutedText = if (isDark) BotanicalDarkTextMuted else BotanicalLightTextMuted
@@ -1190,6 +1196,10 @@ fun VaultGlassProfileScreen(viewModel: MainScreenViewModel) {
     var deletingCategory by remember { mutableStateOf<String?>(null) }
     var pairingCode by remember { mutableStateOf("") }
     var isPairing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshRenderPairingCode()
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -1218,6 +1228,30 @@ fun VaultGlassProfileScreen(viewModel: MainScreenViewModel) {
                             "Requests to your Render backend are signed by a key that stays in Android Keystore."
                         else
                             "Enter the one-time code from Render before enabling device-only access.",
+                        color = mutedText,
+                        fontSize = 11.sp
+                    )
+
+                    Text("RENDER PAIRING CODE", color = primaryAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    if (renderPairingCode != null) {
+                        Text(renderPairingCode!!, color = primaryText, fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Render pairing code", renderPairingCode!!))
+                            }) { Text("Copy code") }
+                            OutlinedButton(onClick = viewModel::refreshRenderPairingCode) { Text("Refresh") }
+                        }
+                    } else {
+                        Text(
+                            renderPairingCodeStatus ?: "Pairing code unavailable.",
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 11.sp
+                        )
+                        OutlinedButton(onClick = viewModel::refreshRenderPairingCode) { Text("Retry") }
+                    }
+                    Text(
+                        "Change DEVICE_PAIRING_CODE in Render, redeploy, then refresh here.",
                         color = mutedText,
                         fontSize = 11.sp
                     )

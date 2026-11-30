@@ -6,10 +6,23 @@ from app.core.device_auth import (
     pairing_code_matches,
     require_paired_device,
 )
+from app.core.config import settings
 from app.schemas.device_auth import DevicePairRequest, DevicePairResponse
 
 
 router = APIRouter()
+
+
+@router.get("/pairing-code")
+def pairing_code():
+    """Expose the Render-managed pairing code for the phone's security screen."""
+    code = settings.DEVICE_PAIRING_CODE.strip()
+    if not code:
+        raise HTTPException(
+            status_code=503,
+            detail="Pairing code is not configured in Render",
+        )
+    return {"pairing_code": code}
 
 
 @router.post(
