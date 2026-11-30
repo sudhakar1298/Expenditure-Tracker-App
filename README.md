@@ -10,10 +10,9 @@ confirmed transactions to Databricks.
 ```text
 Android app
   -> HTTPS + Android Keystore request signatures
-Render FastAPI
-  -> Render PostgreSQL (operational data + retry queue)
-Databricks SQL Warehouse
-  -> Unity Catalog Bronze and Silver Delta tables
+Render FastAPI (stateless REST gateway)
+  -> Databricks SQL Warehouse
+  -> Unity Catalog operational, Bronze and Silver Delta tables
 ```
 
 The Render backend is the only supported Databricks writer. The older Spark
@@ -41,7 +40,7 @@ _Captured from the Android app. Sensitive transaction identifiers are redacted._
 | Path | Purpose |
 | --- | --- |
 | `app/` | Android application (Kotlin, Compose, Room) |
-| `backend/` | FastAPI service, Render Blueprint, PostgreSQL models and tests |
+| `backend/` | Stateless FastAPI service and Render Blueprint |
 | `databricks/` | Databricks table setup, connection checks and optional reports |
 | `web/` | Optional Next.js dashboard; not compatible with phone-only auth yet |
 | `backend/render.yaml` | File to select when creating the Render Blueprint |
@@ -84,13 +83,11 @@ Copy-Item databricks/.env.example databricks/.env
 Fill in `databricks/.env`:
 
 ```dotenv
-DATABRICKS_SYNC_ENABLED=false
 DATABRICKS_HOST=https://your-workspace.cloud.databricks.com
 DATABRICKS_TOKEN=your-token
 DATABRICKS_WAREHOUSE_ID=your-warehouse-id
 DATABRICKS_CATALOG=your-catalog
 DATABRICKS_SCHEMA=expense_tracker_dw
-DATABRICKS_SYNC_INTERVAL_SECONDS=15
 ```
 
 `DATABRICKS_HOST` is only the HTTPS workspace origin. Find the warehouse ID in
@@ -113,7 +110,7 @@ Successful output includes `Databricks warehouse connection verified` and
 - `<catalog>.expense_tracker_dw.silver_expenses`
 
 Do not upload or schedule a separate API-polling notebook for production sync.
-Render pushes confirmed transactions directly and reliably through its outbox.
+Render writes expenses directly to Databricks; no Render database is used.
 
 ## 2. Deploy the backend on Render
 
@@ -123,7 +120,7 @@ Push your fork, then in Render choose **New > Blueprint** and select:
 backend/render.yaml
 ```
 
-Render creates the web service and PostgreSQL database. Enter these values when
+Render creates only the web service. Enter these values when
 prompted:
 
 | Render variable | Value |
@@ -135,8 +132,7 @@ prompted:
 | `DEVICE_AUTH_ENABLED` | `false` for the first deployment |
 | `DEVICE_PAIRING_CODE` | A new random code with at least 24 characters |
 
-The Blueprint supplies `DATABASE_URL`, `DATABRICKS_SCHEMA`, retry interval and
-the remaining non-secret settings automatically.
+The Blueprint supplies `DATABRICKS_SCHEMA`; add the remaining secrets in Render.
 
 Generate a pairing code locally:
 
@@ -236,7 +232,7 @@ If the app is uninstalled, follow the recovery procedure in
 
 1. Receive a debit SMS or add an expense manually.
 2. If it needs a reason/category, confirm it in the app.
-3. Check that it appears in Render/PostgreSQL.
+3. Check that it appears in Databricks `app_expenses`.
 4. In Databricks Catalog Explorer, query:
 
    ```sql
@@ -247,7 +243,7 @@ If the app is uninstalled, follow the recovery procedure in
 
 Only confirmed transactions are sent to Databricks. Pending SMS drafts remain
 in the app/backend until confirmed. Failed Databricks writes stay in the
-PostgreSQL outbox and retry automatically.
+Databricks is the durable API store.
 
 ## Optional: Databricks email reports
 
@@ -279,7 +275,7 @@ python backend/tests/test_databricks_delivery.py
 ```
 
 Google Sheets sync remains optional and can be configured in the Android
-Settings dialog. The Render/PostgreSQL/Databricks path is the supported hosted
+Settings dialog. The Render/Databricks path is the supported hosted
 deployment.
 
 ## Official platform references

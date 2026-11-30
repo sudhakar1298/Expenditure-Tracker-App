@@ -1,7 +1,7 @@
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
-from pydantic import SecretStr, Field
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,13 +10,11 @@ class DatabricksSettings(BaseSettings):
         env_file=Path(__file__).resolve().parents[3] / "databricks" / ".env",
         env_file_encoding="utf-8", extra="ignore",
     )
-    DATABRICKS_SYNC_ENABLED: bool = False
     DATABRICKS_HOST: str = ""
     DATABRICKS_TOKEN: SecretStr = SecretStr("")
     DATABRICKS_WAREHOUSE_ID: str = ""
     DATABRICKS_CATALOG: str = ""
     DATABRICKS_SCHEMA: str = "expense_tracker_dw"
-    DATABRICKS_SYNC_INTERVAL_SECONDS: int = Field(default=15, ge=5)
 
     def validate_connection(self):
         required = ["DATABRICKS_HOST", "DATABRICKS_WAREHOUSE_ID", "DATABRICKS_CATALOG", "DATABRICKS_SCHEMA"]

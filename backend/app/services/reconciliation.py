@@ -2,9 +2,6 @@ import csv
 import io
 from datetime import datetime, timedelta
 from typing import List
-from sqlalchemy.orm import Session
-
-from app.models.expense import Expense
 from app.schemas.reconciliation import StatementRow, ReconciliationItem, ReconciliationResult
 
 def categorize_description(desc: str) -> str:
@@ -66,8 +63,7 @@ def parse_bank_statement_csv(content_str: str) -> List[StatementRow]:
 
     return rows
 
-def reconcile_statement_with_expenses(db: Session, statement_rows: List[StatementRow]) -> ReconciliationResult:
-    all_expenses = db.query(Expense).all()
+def reconcile_statement_with_expenses(all_expenses: list[dict], statement_rows: List[StatementRow]) -> ReconciliationResult:
     results: List[ReconciliationItem] = []
 
     matched_count = 0
@@ -78,12 +74,12 @@ def reconcile_statement_with_expenses(db: Session, statement_rows: List[Statemen
 
         # Try matching by exact amount + date within +/- 3 days
         for exp in all_expenses:
-            dt_exp = exp.transaction_date.replace(tzinfo=None) if exp.transaction_date and exp.transaction_date.tzinfo else exp.transaction_date
+            dt_exp = exp["transaction_date"].replace(tzinfo=None) if exp["transaction_date"] and exp["transaction_date"].tzinfo else exp["transaction_date"]
             dt_row = row.date.replace(tzinfo=None) if row.date and row.date.tzinfo else row.date
 
-            if abs((dt_exp - dt_row).days) <= 3 and abs(exp.amount - row.debit_amount) < 0.01:
+            if abs((dt_exp - dt_row).days) <= 3 and abs(exp["amount"] - row.debit_amount) < 0.01:
                 # Check string similarity
-                if exp.merchant.lower() in row.description.lower() or row.description.lower() in exp.merchant.lower():
+                if exp["merchant"].lower() in row.description.lower() or row.description.lower() in exp["merchant"].lower():
                     matched_exp = exp
                     break
 
@@ -91,10 +87,10 @@ def reconcile_statement_with_expenses(db: Session, statement_rows: List[Statemen
             matched_count += 1
             results.append(ReconciliationItem(
                 statement_row=row,
-                matched_expense_id=matched_exp.id,
-                matched_merchant=matched_exp.merchant,
+                matched_expense_id=matched_exp["id"],
+                matched_merchant=matched_exp["merchant"],
                 match_status="EXACT_MATCH",
-                suggested_category=matched_exp.category
+                suggested_category=matched_exp["category"]
             ))
         else:
             unmatched_count += 1

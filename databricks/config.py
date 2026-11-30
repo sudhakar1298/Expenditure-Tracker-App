@@ -14,7 +14,7 @@ class PipelineConfig:
     GOLD_CATEGORY_PATH = os.path.join(BASE_DATA_DIR, "gold", "category_summary")
     GOLD_MERCHANT_PATH = os.path.join(BASE_DATA_DIR, "gold", "merchant_summary")
 
-    # FastAPI / PostgreSQL source API URL
+    # Legacy FastAPI source API URL used only by local Spark examples.
     API_SOURCE_URL = os.getenv("API_SOURCE_URL", "http://localhost:8000/api/v1/expenses/")
 
     # Merchant normalization mapping dict
@@ -37,8 +37,8 @@ config = PipelineConfig()
 def fetch_expenses_from_api(limit: int = 10000) -> list:
     """Read the same API that receives Android/Web writes.
 
-    This keeps the Databricks job on the real application data path instead
-    of silently reading a different local SQLite file.
+    This keeps legacy examples on the real application data path instead of
+    silently reading a different local development store.
     """
     if limit <= 0:
         raise ValueError("Page size must be positive")

@@ -1,56 +1,9 @@
-"""Durable, idempotent API -> Databricks Bronze/Silver delivery."""
+"""Small Databricks SQL Statement Execution client used by the REST API."""
 import json
-import logging
-import threading
 import time
-import uuid
-from datetime import datetime, timedelta
 
 import httpx
-from sqlalchemy import or_
 from app.core.databricks_config import databricks_settings
-from app.models.databricks_outbox import DatabricksOutbox
-
-log = logging.getLogger(__name__)
-
-
-def safe_error_label(exc):
-    """Return actionable diagnostics without persisting response bodies or secrets."""
-    if isinstance(exc, httpx.HTTPStatusError):
-        response = exc.response
-        endpoint = response.request.url.path
-        if endpoint.startswith("/api/2.0/sql/statements/"):
-            endpoint = "/api/2.0/sql/statements/{id}"
-        try:
-            error_code = response.json().get("error_code")
-        except (ValueError, AttributeError):
-            error_code = None
-        details = [f"Databricks HTTP {response.status_code}"]
-        if error_code:
-            details.append(str(error_code)[:80])
-        details.extend((response.request.method, endpoint))
-        return " ".join(details)
-    return type(exc).__name__
-
-
-def queue_expense(db, expense, operation="upsert"):
-    # Called in the same DB transaction as the expense write. Queue even while
-    # disabled so saves can be delivered after credentials are configured.
-    db.flush()
-    # Drafts remain available through the API, but Databricks only receives a
-    # transaction after the user confirms it. Remove any older queued upsert
-    # too, so changing a transaction back to pending cannot leak stale data.
-    if operation == "upsert" and expense.is_pending:
-        db.query(DatabricksOutbox).filter(
-            DatabricksOutbox.expense_id == expense.id
-        ).delete(synchronize_session=False)
-        return
-    data = {key: getattr(expense, key) for key in
-            ("id", "amount", "merchant", "category", "source", "reason")}
-    data["transaction_date"] = expense.transaction_date.isoformat()
-    db.merge(DatabricksOutbox(expense_id=expense.id, revision=str(uuid.uuid4()),
-        operation=operation, payload=json.dumps(data), attempts=0,
-        last_error=None, next_attempt=None))
 
 
 class DatabricksWriter:
@@ -83,9 +36,6 @@ class DatabricksWriter:
             result = response.json()
         return result
 
-    def write(self, data, operation="upsert"):
-        self.write_batch([data], operation)
-
     def write_batch(self, rows, operation="upsert"):
         if not rows:
             return
@@ -113,67 +63,3 @@ class DatabricksWriter:
                 WHEN MATCHED THEN UPDATE SET {updates}
                 WHEN NOT MATCHED THEN INSERT ({', '.join(columns)})
                 VALUES ({', '.join('source.' + col for col in columns)})""", parameters)
-
-
-def deliver_pending(session_factory, writer):
-    from app.models.expense import Expense
-    with session_factory() as db:
-        # Clean up draft upserts created by versions that queued SMS drafts.
-        pending_draft_ids = [row[0] for row in db.query(DatabricksOutbox.expense_id).join(
-            Expense, Expense.id == DatabricksOutbox.expense_id
-        ).filter(
-            DatabricksOutbox.operation == "upsert",
-            Expense.is_pending.is_(True),
-        ).all()]
-        if pending_draft_ids:
-            db.query(DatabricksOutbox).filter(
-                DatabricksOutbox.expense_id.in_(pending_draft_ids)
-            ).delete(synchronize_session=False)
-            db.commit()
-        entries = db.query(DatabricksOutbox).filter(or_(
-            DatabricksOutbox.next_attempt.is_(None),
-            DatabricksOutbox.next_attempt <= datetime.utcnow())).outerjoin(
-                Expense, Expense.id == DatabricksOutbox.expense_id
-            ).order_by(Expense.created_at.desc(), DatabricksOutbox.expense_id).limit(50).all()
-        snapshots = [(r.expense_id, r.revision, r.operation, r.payload, r.attempts) for r in entries]
-    for operation in ("upsert", "delete"):
-        group = [row for row in snapshots if row[2] == operation]
-        if not group:
-            continue
-        error = None
-        try:
-            writer.write_batch([json.loads(row[3]) for row in group], operation)
-        except Exception as exc:
-            error = safe_error_label(exc)
-            log.warning("Databricks delivery pending (%s)", error)
-        with session_factory() as db:
-            # A concurrent edit gets a new revision and must not be acknowledged
-            # by the completion of this older snapshot.
-            for expense_id, revision, _, payload, attempts in group:
-                query = db.query(DatabricksOutbox).filter_by(expense_id=expense_id, revision=revision)
-                if error:
-                    query.update({"attempts": attempts + 1, "last_error": error,
-                        "next_attempt": datetime.utcnow() + timedelta(seconds=min(300, 15 * 2 ** min(attempts, 5)))})
-                else:
-                    query.delete()
-            db.commit()
-
-
-def start_worker(session_factory):
-    stop = threading.Event()
-    if not databricks_settings.DATABRICKS_SYNC_ENABLED:
-        return stop, None
-    writer = DatabricksWriter()
-    def work():
-        try:
-            while not stop.is_set():
-                try:
-                    deliver_pending(session_factory, writer)
-                except Exception as exc:
-                    log.warning("Databricks worker retry (%s)", type(exc).__name__)
-                stop.wait(databricks_settings.DATABRICKS_SYNC_INTERVAL_SECONDS)
-        finally:
-            writer.client.close()
-    thread = threading.Thread(target=work, daemon=True, name="databricks-sync")
-    thread.start()
-    return stop, thread

@@ -1,11 +1,10 @@
 # Databricks setup
 
-The production ingestion path is implemented by the Render backend:
+Databricks is both the production operational store and reporting store:
 
 ```text
-confirmed Android transaction -> Render PostgreSQL outbox
-                              -> Databricks SQL Statement API
-                              -> Bronze and Silver Delta tables
+Android transaction -> Render REST gateway -> Databricks SQL Statement API
+                                            -> operational and reporting Delta tables
 ```
 
 Nothing needs to be uploaded as a Databricks notebook or Workflow job for data
@@ -34,13 +33,11 @@ Copy-Item databricks/.env.example databricks/.env
 Set:
 
 ```dotenv
-DATABRICKS_SYNC_ENABLED=false
 DATABRICKS_HOST=https://your-workspace.cloud.databricks.com
 DATABRICKS_TOKEN=your-token
 DATABRICKS_WAREHOUSE_ID=your-warehouse-id
 DATABRICKS_CATALOG=your-catalog
 DATABRICKS_SCHEMA=expense_tracker_dw
-DATABRICKS_SYNC_INTERVAL_SECONDS=15
 ```
 
 - Workspace host: copy the origin from the browser, without `/sql`, query
@@ -61,8 +58,9 @@ python databricks/setup_remote_sync.py --setup
 This safely creates the schema plus `bronze_expenses` and `silver_expenses`,
 and adds the `reason` column to older tables without deleting rows.
 
-For an existing local backend database, append `--backfill` to queue confirmed
-historical expenses. A brand-new deployment does not need backfill.
+The setup command also creates `app_expenses`, `app_device_credentials`, and
+`app_device_nonces`. These are the REST API's primary tables; Render has no
+database or local fallback.
 
 ## Render variables
 
@@ -86,8 +84,7 @@ FROM YOUR_CATALOG.expense_tracker_dw.silver_expenses
 ORDER BY transaction_timestamp DESC;
 ```
 
-Pending drafts are intentionally excluded. Render retries temporary Databricks
-failures from PostgreSQL. With phone-only authentication enabled, the API's
+Pending drafts are intentionally excluded from reporting tables. With phone-only authentication enabled, the API's
 Databricks status endpoint must be called by the paired app; use Render logs or
 the Render Shell connection check for administration.
 
@@ -124,7 +121,7 @@ option that emails actual expense summaries.
 
 | File/path | Status |
 | --- | --- |
-| `setup_remote_sync.py` | Supported table setup and optional backfill |
+| `setup_remote_sync.py` | Supported table setup for API and reporting tables |
 | `configure_job_email.py` | Supported optional Workflow notification helper |
 | `weekly_expense_report.sql` | Supported optional dashboard query |
 | `jobs/`, `bronze/`, `silver/`, `gold/` | Reference/local Spark pipeline; not required by Render |

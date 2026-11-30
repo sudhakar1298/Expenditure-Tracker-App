@@ -4,9 +4,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-from app.services.databricks_sync import DatabricksWriter, queue_expense
-from app.core.database import Base, engine, SessionLocal
-from app.models import user, expense
+from app.core.databricks_store import DatabricksStore
+from app.services.databricks_sync import DatabricksWriter
 
 
 def setup(writer):
@@ -25,12 +24,13 @@ def setup(writer):
         if "reason" not in columns:
             writer.execute(f"ALTER TABLE {table} ADD COLUMNS (reason STRING)")
     print("Bronze/Silver tables ready; existing rows preserved.")
+    DatabricksStore(writer).setup()
+    print("Databricks operational API tables ready.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--setup", action="store_true", help="Create missing schema/tables and add reason columns")
-    parser.add_argument("--backfill", action="store_true", help="Queue existing local expenses for delivery")
     args = parser.parse_args()
     writer = DatabricksWriter()
     try:
@@ -38,13 +38,5 @@ if __name__ == "__main__":
         print("Databricks warehouse connection verified.")
         if args.setup:
             setup(writer)
-        if args.backfill:
-            Base.metadata.create_all(engine)
-            with SessionLocal() as db:
-                rows = db.query(expense.Expense).all()
-                for row in rows:
-                    queue_expense(db, row)
-                db.commit()
-                print(f"Queued {len(rows)} existing expenses. Enable sync and run the backend to deliver.")
     finally:
         writer.client.close()

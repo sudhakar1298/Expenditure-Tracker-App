@@ -10,12 +10,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
-
 from app.core.config import settings
-from app.core.database import get_db
-from app.models.device_credential import DeviceCredential, DeviceNonce
+from app.core.databricks_store import DatabricksStore, get_store
 
 
 DEVICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{16,128}$")
@@ -54,7 +50,7 @@ def canonical_request(
 
 
 async def require_paired_device(
-    request: Request, db: Session = Depends(get_db)
+    request: Request, store: DatabricksStore = Depends(get_store)
 ) -> str | None:
     if not settings.DEVICE_AUTH_ENABLED:
         return None
@@ -77,12 +73,12 @@ async def require_paired_device(
     if abs(int(time.time()) - timestamp) > settings.DEVICE_SIGNATURE_MAX_AGE_SECONDS:
         raise HTTPException(status_code=401, detail="Request signature has expired")
 
-    device = db.get(DeviceCredential, device_id)
+    device = store.get_device(device_id)
     if device is None:
         raise HTTPException(status_code=401, detail="Device is not paired")
     try:
         signature = base64.b64decode(signature_text, validate=True)
-        public_key = load_device_public_key(device.public_key_der)
+        public_key = load_device_public_key(device["public_key_der"])
         body = await request.body()
         public_key.verify(
             signature,
@@ -94,19 +90,8 @@ async def require_paired_device(
     except (ValueError, InvalidSignature):
         raise HTTPException(status_code=401, detail="Invalid device signature")
 
-    cutoff = datetime.now(timezone.utc) - timedelta(
-        seconds=settings.DEVICE_SIGNATURE_MAX_AGE_SECONDS * 2
-    )
-    db.query(DeviceNonce).filter(DeviceNonce.created_at < cutoff).delete(
-        synchronize_session=False
-    )
-    db.add(DeviceNonce(id=str(uuid.uuid4()), device_id=device_id, nonce=nonce))
-    device.last_seen_at = datetime.now(timezone.utc)
-    try:
-        db.commit()
-    except IntegrityError as error:
-        db.rollback()
-        raise HTTPException(status_code=401, detail="Request signature was already used") from error
+    if not store.consume_nonce(device_id, nonce):
+        raise HTTPException(status_code=401, detail="Request signature was already used")
     return device_id
 
 
