@@ -23,6 +23,9 @@ import java.util.TimeZone
 
 object BackendSyncUtility {
     private const val TAG = "BackendSync"
+    // Render free services can take longer than five seconds to wake from a cold start.
+    private const val BACKEND_CONNECT_TIMEOUT_MS = 30_000
+    private const val BACKEND_READ_TIMEOUT_MS = 30_000
     val DEFAULT_BACKEND_BASE_URL: String = BuildConfig.BACKEND_BASE_URL.trimEnd('/')
     val status = MutableStateFlow("Sync not checked")
     private val uploadLock = Mutex()
@@ -99,8 +102,8 @@ object BackendSyncUtility {
             try {
                 connection = (URL("${backendUrl}by-transaction/$encodedId").openConnection() as HttpURLConnection).apply {
                     requestMethod = "DELETE"
-                    connectTimeout = 5000
-                    readTimeout = 5000
+                    connectTimeout = BACKEND_CONNECT_TIMEOUT_MS
+                    readTimeout = BACKEND_READ_TIMEOUT_MS
                 }
                 DeviceAuthManager.signIfPaired(
                     context, connection, URL("${backendUrl}by-transaction/$encodedId"), "DELETE"
@@ -128,8 +131,8 @@ object BackendSyncUtility {
             try {
                 connection = (URL("${backendUrl}pending").openConnection() as HttpURLConnection).apply {
                     requestMethod = "DELETE"
-                    connectTimeout = 5000
-                    readTimeout = 5000
+                    connectTimeout = BACKEND_CONNECT_TIMEOUT_MS
+                    readTimeout = BACKEND_READ_TIMEOUT_MS
                 }
                 DeviceAuthManager.signIfPaired(
                     context, connection, URL("${backendUrl}pending"), "DELETE"
@@ -201,8 +204,8 @@ object BackendSyncUtility {
                     requestMethod = "POST"
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    connectTimeout = 5000
-                    readTimeout = 5000
+                    connectTimeout = BACKEND_CONNECT_TIMEOUT_MS
+                    readTimeout = BACKEND_READ_TIMEOUT_MS
                 }
                 DeviceAuthManager.signIfPaired(context, conn, url, "POST", body)
                 conn.outputStream.use { it.write(body) }
@@ -230,8 +233,8 @@ object BackendSyncUtility {
             val pageUrl = URL("$url?skip=$skip&limit=100")
             val connection = pageUrl.openConnection() as HttpURLConnection
             try {
-                connection.connectTimeout = 5000
-                connection.readTimeout = 5000
+                connection.connectTimeout = BACKEND_CONNECT_TIMEOUT_MS
+                connection.readTimeout = BACKEND_READ_TIMEOUT_MS
                 DeviceAuthManager.signIfPaired(context, connection, pageUrl, "GET")
                 check(connection.responseCode == 200) { "Expense fetch HTTP ${connection.responseCode}" }
                 val page = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
@@ -258,8 +261,8 @@ object BackendSyncUtility {
                     val url = URL(backendUrlStr)
                     val conn = url.openConnection() as HttpURLConnection
                     conn.requestMethod = "GET"
-                    conn.connectTimeout = 3000
-                    conn.readTimeout = 3000
+                    conn.connectTimeout = BACKEND_CONNECT_TIMEOUT_MS
+                    conn.readTimeout = BACKEND_READ_TIMEOUT_MS
                     DeviceAuthManager.signIfPaired(context, conn, url, "GET")
 
                     if (conn.responseCode == HttpURLConnection.HTTP_OK) {
